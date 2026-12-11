@@ -32,6 +32,7 @@ REQUEST_TTL = 600
 MAX_TRIES = 5
 FAIL_DELAY = 1.0
 MAX_CLIENTS = 50
+MAX_REQUESTS = 20
 CALLBACK_RE = re.compile(r"^(https://claude\.ai/api/mcp/auth_callback|http://(localhost|127\.0\.0\.1)(:\d+)?/callback)$")
 
 STATIC = files("whatsapp_mac_mcp") / "static"
@@ -92,8 +93,6 @@ class Provider:
         now = time.time()
         self.access = {k: v for k, v in self.access.items() if v["exp"] > now}
         self.refresh = {k: v for k, v in self.refresh.items() if v["exp"] > now}
-        if len(self.clients) > MAX_CLIENTS:
-            self.clients = dict(sorted(self.clients.items(), key=lambda kv: kv[1]["at"])[-MAX_CLIENTS:])
         write_private(self.path, json.dumps({"clients": self.clients, "access": self.access, "refresh": self.refresh}))
 
     async def get_client(self, client_id):
@@ -104,6 +103,14 @@ class Provider:
         uris = [str(u) for u in client_info.redirect_uris or []]
         if not uris or not all(CALLBACK_RE.match(u) for u in uris):
             raise RegistrationError("invalid_redirect_uri", "Only Claude's callback and localhost /callback URLs are allowed")
+        if len(self.clients) >= MAX_CLIENTS:
+            self.save()
+            live = {t["client_id"] for t in (*self.access.values(), *self.refresh.values())}
+            idle = sorted((c["at"], k) for k, c in self.clients.items() if k not in live)
+            if len(self.clients) - len(idle) >= MAX_CLIENTS:
+                raise RegistrationError("invalid_client_metadata", "Too many connected apps. Revoke one and try again.")
+            for _, k in idle[:len(self.clients) - MAX_CLIENTS + 1]:
+                del self.clients[k]
         self.clients[client_info.client_id] = {"info": client_info.model_dump(mode="json"), "at": time.time()}
         self.save()
 
@@ -112,6 +119,8 @@ class Provider:
             raise AuthorizeError("invalid_request", "This server does not issue tokens for that resource")
         now = time.time()
         self.requests = {k: v for k, v in self.requests.items() if v["exp"] > now}
+        if len(self.requests) >= MAX_REQUESTS:
+            raise AuthorizeError("temporarily_unavailable", "Too many pending sign-ins. Try again in a few minutes.")
         key = secrets.token_urlsafe(24)
         self.requests[key] = {"client_id": client.client_id, "params": params, "exp": now + REQUEST_TTL, "tries": 0}
         return f"{self.login_url}?request={key}"

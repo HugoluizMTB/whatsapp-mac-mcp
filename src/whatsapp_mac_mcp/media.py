@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import urllib.request
+from urllib.parse import urlparse
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -14,6 +15,22 @@ FORMATS = ((b"\xff\xd8\xff", "jpeg"), (b"\x89PNG\r\n\x1a\n", "png"), (b"GIF8", "
 
 class MediaError(Exception):
     pass
+
+
+def check_url(url):
+    u = urlparse(url or "")
+    host = (u.hostname or "").lower()
+    if u.scheme != "https" or not (host == "whatsapp.net" or host.endswith(".whatsapp.net")):
+        raise MediaError("the photo's address is not a WhatsApp media server")
+    return url
+
+
+class SafeRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return super().redirect_request(req, fp, code, msg, headers, check_url(newurl))
+
+
+OPENER = urllib.request.build_opener(SafeRedirect)
 
 
 def image_format(data):
@@ -39,9 +56,10 @@ def unpad(data):
 
 
 def download(url, blob, kind):
+    check_url(url)
     keys = HKDF(algorithm=hashes.SHA256(), length=112, salt=None, info=KEY_INFO[kind]).derive(media_key(blob))
     iv, cipher_key, mac_key = keys[:16], keys[16:48], keys[48:80]
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=30) as r:
+    with OPENER.open(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=30) as r:
         data = r.read(MAX_BYTES + 11)
     if len(data) > MAX_BYTES + 10:
         raise MediaError("file is larger than 5 MB")

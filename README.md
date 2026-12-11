@@ -118,6 +118,9 @@ Your password, sign-in state and favorites stay where they are, so Claude stays 
 - Sign-in is the OAuth 2.1 flow from the [MCP authorization spec](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization), served by the official [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk): protected resource metadata (RFC 9728), authorization server metadata (RFC 8414), dynamic client registration, PKCE S256, refresh token rotation and revocation. Tokens are bound to this server's URL (RFC 8707).
 - Registration only accepts Claude's callback (`https://claude.ai/api/mcp/auth_callback`) and local `http://localhost/callback` URLs, so no other site can receive your sign-in codes.
 - Each wrong password waits 1 second, and a sign-in link dies after 5 wrong tries. There is no global lockout, so a stranger with your URL can't lock you out. The generated password has 144 bits of randomness, which makes guessing hopeless.
+- Every endpoint is rate limited: 5 app registrations per hour, 20 sign-in requests and 30 token requests per minute, 120 tool calls per minute per token. At most 20 sign-ins can be pending at once. Over the limit the server answers 429 for a few seconds.
+- Apps that still hold a valid token are never dropped to make room for new registrations, so flooding the registration endpoint can't disconnect you.
+- Photos are only downloaded over HTTPS from `*.whatsapp.net`, including after redirects. Any other address stored in a message is refused.
 - Requests whose `Host` or `Origin` isn't this server are refused (DNS rebinding protection).
 - The sign-in page runs no third-party code, can't be framed and only posts to this server.
 - Tokens are stored as SHA-256 hashes. Access tokens last 1 hour, refresh tokens 30 days.

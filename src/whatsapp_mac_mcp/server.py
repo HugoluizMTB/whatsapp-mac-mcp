@@ -19,6 +19,7 @@ from starlette.responses import FileResponse, Response
 from . import db, media
 from .auth import SCOPE, STATIC, Provider, write_private
 from .favorites import Favorites
+from .ratelimit import RateLimit
 
 MAX_N = 200
 MIN_PASSWORD = 16
@@ -152,7 +153,7 @@ def main():
     mcp, port, resource = create_app()
     host = os.environ.get("WA_MCP_HOST", "127.0.0.1")
     print(f"WhatsApp MCP listening on http://{host}:{port}/mcp, public URL {resource}", file=sys.stderr)
-    uvicorn.run(mcp.streamable_http_app(), host=host, port=port, log_level="warning", proxy_headers=False)
+    uvicorn.run(RateLimit(mcp.streamable_http_app()), host=host, port=port, log_level="warning", proxy_headers=False)
 
 
 if __name__ == "__main__":
