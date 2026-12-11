@@ -88,7 +88,7 @@ def page(template, status=200, form_action=(), **values):
 
 
 class Provider:
-    def __init__(self, home, resource, login_url, password, password_hint, callbacks=frozenset()):
+    def __init__(self, home, resource, login_url, password, password_hint, callbacks=frozenset(), token=""):
         self.path = os.path.join(home, "oauth.json")
         self.resource = resource
         self.login_url = login_url
@@ -96,6 +96,7 @@ class Provider:
         self.password_hint = password_hint
         self.callbacks = callbacks
         self.form_action = sorted({origin(u) for u in callbacks})
+        self.token = token
         self.requests = {}
         self.codes = {}
         try:
@@ -166,6 +167,8 @@ class Provider:
         return self.issue(client.client_id, scopes or refresh_token.scopes)
 
     async def load_access_token(self, token):
+        if self.token and hmac.compare_digest(token.encode(), self.token.encode()):
+            return AccessToken(token=token, client_id="static-token", scopes=[SCOPE], resource=self.resource)
         a = self.access.get(digest(token))
         if not a or a["exp"] < time.time():
             return None
