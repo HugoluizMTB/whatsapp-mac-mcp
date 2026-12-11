@@ -53,6 +53,21 @@ def write_private(path, text):
     os.replace(tmp, path)
 
 
+def extra_callbacks(value):
+    """Parse WA_MCP_CALLBACKS: exact https redirect URIs for MCP clients other than Claude."""
+    uris = value.replace(",", " ").split()
+    for uri in uris:
+        u = urlparse(uri)
+        if u.scheme != "https" or not u.hostname or u.fragment or "*" in uri:
+            raise ValueError(f"{uri!r} is not an exact https:// URL")
+    return frozenset(uris)
+
+
+def origin(uri):
+    u = urlparse(uri)
+    return f"{u.scheme}://{u.netloc}"
+
+
 def requester(redirect_uri):
     host = urlparse(str(redirect_uri)).hostname or ""
     if host == "claude.ai":
@@ -62,22 +77,25 @@ def requester(redirect_uri):
     return html.escape(host or "an unknown app")
 
 
-def page(template, status=200, **values):
+def page(template, status=200, form_action=(), **values):
     nonce = secrets.token_urlsafe(16)
+    targets = " ".join(["'self'", "https://claude.ai", *form_action, "http://localhost:*", "http://127.0.0.1:*"])
     csp = (f"default-src 'none'; img-src 'self'; style-src 'self'; script-src 'nonce-{nonce}'; "
-           "form-action 'self' https://claude.ai http://localhost:* http://127.0.0.1:*; base-uri 'none'; frame-ancestors 'none'")
+           f"form-action {targets}; base-uri 'none'; frame-ancestors 'none'")
     return HTMLResponse(template.substitute(nonce=nonce, **values), status_code=status, headers={
         "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
         "Content-Security-Policy": csp})
 
 
 class Provider:
-    def __init__(self, home, resource, login_url, password, password_hint):
+    def __init__(self, home, resource, login_url, password, password_hint, callbacks=frozenset()):
         self.path = os.path.join(home, "oauth.json")
         self.resource = resource
         self.login_url = login_url
         self.password = password
         self.password_hint = password_hint
+        self.callbacks = callbacks
+        self.form_action = sorted({origin(u) for u in callbacks})
         self.requests = {}
         self.codes = {}
         try:
@@ -101,8 +119,11 @@ class Provider:
 
     async def register_client(self, client_info):
         uris = [str(u) for u in client_info.redirect_uris or []]
-        if not uris or not all(CALLBACK_RE.match(u) for u in uris):
-            raise RegistrationError("invalid_redirect_uri", "Only Claude's callback and localhost /callback URLs are allowed")
+        if not uris or not all(CALLBACK_RE.match(u) or u in self.callbacks for u in uris):
+            raise RegistrationError(
+                "invalid_redirect_uri",
+                "Only Claude's callback, localhost /callback URLs and the URLs in WA_MCP_CALLBACKS are allowed. "
+                f"Got: {' '.join(uris)[:300] or 'none'}")
         if len(self.clients) >= MAX_CLIENTS:
             self.save()
             live = {t["client_id"] for t in (*self.access.values(), *self.refresh.values())}
@@ -172,7 +193,7 @@ class Provider:
 
     def login_page(self, key, req, error=""):
         return page(
-            LOGIN, status=400 if error else 200, request=html.escape(key, quote=True),
+            LOGIN, status=400 if error else 200, form_action=self.form_action, request=html.escape(key, quote=True),
             requester=requester(req["params"].redirect_uri), pass_hint=self.password_hint,
             invalid=' aria-invalid="true" aria-describedby="err"' if error else "",
             error=f'<p class="e" id="err" role="alert">{ERROR_ICON}<span>{html.escape(error)}</span></p>' if error else "")
