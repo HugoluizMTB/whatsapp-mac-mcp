@@ -53,13 +53,24 @@ def chats(c, term):
     if term.isdigit() and len(term) < 7:
         return c.execute("select Z_PK, ZPARTNERNAME, ZCONTACTJID, ZLASTMESSAGEDATE from ZWACHATSESSION where Z_PK=?",
                          (int(term),)).fetchall()
-    d = digits(term)
+    d, f = digits(term), fold(term)
     rows = c.execute("select Z_PK, ZPARTNERNAME, ZCONTACTJID, ZLASTMESSAGEDATE from ZWACHATSESSION "
-                     "where ZCONTACTJID not like '%status%' and ZCONTACTJID not like '%@lid' "
+                     "where ZCONTACTJID not like '%status%' "
                      "order by ZLASTMESSAGEDATE desc").fetchall()
-    f = fold(term)
-    return [r for r in rows
-            if (len(d) >= 8 and d[-8:] in digits((r[2] or "").split("@")[0])) or (not d and f in fold(r[1]))]
+    if not d:
+        return [r for r in rows if f in fold(r[1])]
+    if len(d) < 8:
+        return []
+    known = address_book(term)
+
+    def number(r):
+        jid = r[2] or ""
+        if jid in known:
+            return True
+        if jid.endswith("@lid"):
+            return d[-8:] in digits(r[1] or "")
+        return d[-8:] in digits(jid.split("@")[0])
+    return [r for r in rows if number(r)]
 
 
 def sender_names(c):
@@ -131,7 +142,7 @@ def find_chats(term):
     for pk, name, jid, last in rs[:30]:
         n = c.execute("select count(*) from ZWAMESSAGE where ZCHATSESSION=?", (pk,)).fetchone()[0]
         group = (jid or "").endswith("@g.us")
-        num = "" if group else " +" + (jid or "").split("@")[0]
+        num = "" if group or (jid or "").endswith("@lid") else " +" + (jid or "").split("@")[0]
         out.append(f"#{pk}  {name}{num}  ({'group' if group else 'contact'}, {n} messages, last {when(last)})")
     groups = sorted({chat for _, chat in members(c, term) if chat})
     if groups:
