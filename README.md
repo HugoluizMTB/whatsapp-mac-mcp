@@ -43,13 +43,12 @@ Things you can ask:
 
 ## Quick start
 
-**1. Start the server**
+**1. Install and start**
 
 ```sh
-uvx --from git+https://github.com/HugoluizMTB/whatsapp-mac-mcp whatsapp-mac-mcp
+uv tool install git+https://github.com/HugoluizMTB/whatsapp-mac-mcp
+whatsapp-mac-mcp
 ```
-
-Or from a clone: `git clone https://github.com/HugoluizMTB/whatsapp-mac-mcp && cd whatsapp-mac-mcp && uv run whatsapp-mac-mcp`.
 
 The first run creates a random password and prints it once:
 
@@ -77,12 +76,20 @@ This page opens. It shows which app is asking and what it can do. Type the passw
 
 ```sh
 tailscale funnel --bg 8765
-WA_MCP_PUBLIC=https://your-mac.your-tailnet.ts.net uvx --from git+https://github.com/HugoluizMTB/whatsapp-mac-mcp whatsapp-mac-mcp
+WA_MCP_PUBLIC=https://your-mac.your-tailnet.ts.net whatsapp-mac-mcp
 ```
 
 `WA_MCP_PUBLIC` must be the exact address Claude uses, without `/mcp`. Requests for any other host are refused. Turn the tunnel off with `tailscale funnel --https=443 off`. Cloudflare Tunnel and ngrok work the same way.
 
-The server runs while its terminal is open. To keep it up after reboots, start it from a LaunchAgent and give `uv` Full Disk Access.
+The server runs while its terminal is open. To keep it up after reboots, start it from a LaunchAgent and give Full Disk Access to the program the LaunchAgent runs.
+
+## Updating
+
+```sh
+uv tool upgrade whatsapp-mac-mcp
+```
+
+Your password, sign-in state and favorites stay where they are, so Claude stays connected.
 
 ## Configuration
 
@@ -127,6 +134,8 @@ The server runs while its terminal is open. To keep it up after reboots, start i
 ## Development
 
 ```sh
+git clone https://github.com/HugoluizMTB/whatsapp-mac-mcp
+cd whatsapp-mac-mcp
 uv run whatsapp-mac-mcp
 ```
 
