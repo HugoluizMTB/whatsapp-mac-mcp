@@ -83,6 +83,20 @@ WA_MCP_PUBLIC=https://your-mac.your-tailnet.ts.net whatsapp-mac-mcp
 
 The server runs while its terminal is open. To keep it up after reboots, start it from a LaunchAgent and give Full Disk Access to the program the LaunchAgent runs.
 
+## Static token
+
+Some MCP clients can't do the browser sign-in and only take a fixed `Authorization: Bearer` header. For those you can turn on a static token. It's off by default.
+
+```sh
+whatsapp-mac-mcp new-token
+```
+
+This prints a random token once and saves it in `~/.config/whatsapp-mac-mcp/token`. Restart the server, then give the client your `/mcp` URL and the header `Authorization: Bearer <token>`. To pick your own, set `WA_MCP_TOKEN` (32+ characters).
+
+Run `new-token` again to replace it, or delete the file and restart to turn it off. The password sign-in keeps working either way.
+
+Unlike a sign-in session, this token doesn't expire and isn't tied to one app. Anyone who has it and can reach the server can read your chats, so it fits best when the server is only reachable from your own network.
+
 ## Updating
 
 ```sh
@@ -97,6 +111,7 @@ Your password, sign-in state and favorites stay where they are, so Claude stays 
 |---|---|---|
 | `WA_MCP_PUBLIC` | `http://127.0.0.1:8765` | Public base URL, without `/mcp`. Must match the URL Claude uses |
 | `WA_MCP_PASSWORD` | random, saved to a file | Your own sign-in password, 16+ characters |
+| `WA_MCP_TOKEN` | off, or the saved `token` file | [Static token](#static-token) for clients without OAuth, 32+ characters |
 | `WA_MCP_PORT` | `8765` | Local port |
 | `WA_MCP_HOST` | `127.0.0.1` | Bind address. Keep it on localhost and let the tunnel reach it |
 | `WA_MCP_HOME` | `~/.config/whatsapp-mac-mcp` | Where the password, sign-in state and favorites are kept |
@@ -124,6 +139,7 @@ Your password, sign-in state and favorites stay where they are, so Claude stays 
 - Requests whose `Host` or `Origin` isn't this server are refused (DNS rebinding protection).
 - The sign-in page runs no third-party code, can't be framed and only posts to this server.
 - Tokens are stored as SHA-256 hashes. Access tokens last 1 hour, refresh tokens 30 days.
+- The optional [static token](#static-token) is off unless you create it. It is kept in a file only you can read, compared in constant time, and rate limited like any other token.
 - Anyone with your password and your public URL can read your chats. Treat it like any other password.
 - What Claude reads goes into the conversation. Only connect it to Claude accounts you control.
 
