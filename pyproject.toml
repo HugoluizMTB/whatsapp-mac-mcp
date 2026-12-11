@@ -1,0 +1,20 @@
+[project]
+name = "whatsapp-mac-mcp"
+version = "0.1.0"
+description = "Read-only MCP server for the WhatsApp Desktop app on macOS, with OAuth for Claude"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=1.30,<2",
+    "uvicorn>=0.30",
+    "python-multipart>=0.0.9",
+    "cryptography>=42",
+]
+
+[project.scripts]
+whatsapp-mac-mcp = "whatsapp_mac_mcp.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

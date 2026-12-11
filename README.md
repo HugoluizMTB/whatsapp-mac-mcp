@@ -1,0 +1,141 @@
+<p align="center"><img src="src/whatsapp_mac_mcp/static/banner.jpg" alt="" width="100%"></p>
+
+# <img src="src/whatsapp_mac_mcp/static/icon.png" alt="" width="36" align="top"> whatsapp-mac-mcp
+
+An MCP server that lets Claude read your WhatsApp chats straight from the WhatsApp Desktop app on your Mac. WhatsApp's database is opened read-only, so nothing is sent, changed or deleted, and there is no unofficial WhatsApp Web session that could get your number banned.
+
+It works with Claude Code on the same Mac and, through an HTTPS tunnel, with claude.ai and the Claude desktop and mobile apps as a custom connector, behind an OAuth sign-in page.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `find_chats(term)` | Finds chats by contact name, group name or phone number. Lists `#id`, message count, last message and the groups the person is in |
+| `read_chat(chat, n, since, until, text)` | Reads the last `n` messages of a chat (name, `#id` or number), with an optional date range and text filter |
+| `messages_from(person, n, since)` | Everything one person sent across all your groups |
+| `view_photo(message)` | Shows the photo of a message. If it was never downloaded on the Mac, it is fetched from WhatsApp's media server and decrypted with the key stored in your local database, while the server still has it (usually a few weeks) |
+| `add_favorite(chat, note)` | Saves a contact or group to your favorites, with an optional note ("client, Atlas project") |
+| `remove_favorite(chat)` | Takes it off the list |
+| `list_favorites()` | Your favorites and their notes |
+| `favorites_recent(days, n)` | What your favorites sent lately: their chats, plus what each favorite contact wrote in groups |
+
+Favorites live in this server's own folder (`~/.config/whatsapp-mac-mcp/favorites.json`), not in WhatsApp.
+
+Messages come back as plain lines:
+
+```
+2026-12-10 20:31  Ana: did the new build go out?
+2026-12-10 20:34  Me: yes, it's on TestFlight [photo #48211: not downloaded]
+```
+
+Things you can ask:
+
+- *"What did Ana say about the release in the dev group this week?"*
+- *"Add Ana to my favorites, she's the client for the Atlas project."*
+- *"Anything from my favorites today?"*
+- *"Show me the photo Bruno sent yesterday."*
+
+## Requirements
+
+- macOS with [WhatsApp Desktop](https://www.whatsapp.com/download) logged in. The database only updates while the app is open.
+- [uv](https://docs.astral.sh/uv/).
+- Full Disk Access for the app that runs the server (Terminal, iTerm or your launcher), in System Settings › Privacy & Security › Full Disk Access. WhatsApp keeps its database in a protected Group Container.
+
+## Quick start
+
+**1. Start the server**
+
+```sh
+uvx --from git+https://github.com/HugoluizMTB/whatsapp-mac-mcp whatsapp-mac-mcp
+```
+
+Or from a clone: `git clone https://github.com/HugoluizMTB/whatsapp-mac-mcp && cd whatsapp-mac-mcp && uv run whatsapp-mac-mcp`.
+
+The first run creates a random password and prints it once:
+
+```
+Login password (shown once): 3kq9Zr…
+Saved in ~/.config/whatsapp-mac-mcp/password. Delete that file and restart to get a new one.
+```
+
+Lost it? `cat ~/.config/whatsapp-mac-mcp/password`. To pick your own, set `WA_MCP_PASSWORD` (16+ characters) before starting.
+
+**2. Add it to Claude**
+
+- **Claude Code on the same Mac:** `claude mcp add --transport http whatsapp http://127.0.0.1:8765/mcp`, then `/mcp` › `whatsapp` › Authenticate.
+- **claude.ai, desktop and mobile apps:** these reach the server from Anthropic's cloud, so it needs a public HTTPS URL (see [Public URL](#public-url)). Then Settings › Connectors › Add custom connector › `https://<your-url>/mcp` › Connect.
+
+**3. Sign in**
+
+This page opens. It shows which app is asking and what it can do. Type the password and you're done. Claude keeps the session for 30 days and renews it on its own.
+
+<p align="center"><img src="docs/login.jpg" alt="Sign-in page: requested by Claude (claude.ai), can read chats and see photos, can't send, delete or change anything, password field and Allow access button" width="720"></p>
+
+## Public URL
+
+[Tailscale Funnel](https://tailscale.com/kb/1223/funnel) gives your Mac an HTTPS address without opening ports:
+
+```sh
+tailscale funnel --bg 8765
+WA_MCP_PUBLIC=https://your-mac.your-tailnet.ts.net uvx --from git+https://github.com/HugoluizMTB/whatsapp-mac-mcp whatsapp-mac-mcp
+```
+
+`WA_MCP_PUBLIC` must be the exact address Claude uses, without `/mcp`. Requests for any other host are refused. Turn the tunnel off with `tailscale funnel --https=443 off`. Cloudflare Tunnel and ngrok work the same way.
+
+The server runs while its terminal is open. To keep it up after reboots, start it from a LaunchAgent and give `uv` Full Disk Access.
+
+## Configuration
+
+| Variable | Default | |
+|---|---|---|
+| `WA_MCP_PUBLIC` | `http://127.0.0.1:8765` | Public base URL, without `/mcp`. Must match the URL Claude uses |
+| `WA_MCP_PASSWORD` | random, saved to a file | Your own sign-in password, 16+ characters |
+| `WA_MCP_PORT` | `8765` | Local port |
+| `WA_MCP_HOST` | `127.0.0.1` | Bind address. Keep it on localhost and let the tunnel reach it |
+| `WA_MCP_HOME` | `~/.config/whatsapp-mac-mcp` | Where the password, sign-in state and favorites are kept |
+| `WA_MCP_NAME` | `whatsapp` | Server name shown to Claude |
+| `WA_MCP_ME` | `Me` | Label for your own messages |
+
+## Troubleshooting
+
+| You see | Fix |
+|---|---|
+| `WhatsApp Desktop database not found` | Install and log in to WhatsApp Desktop, give your terminal Full Disk Access, then restart the terminal |
+| The connector fails to authenticate | `WA_MCP_PUBLIC` doesn't match the URL in the connector. Fix it and restart |
+| "This sign-in link expired" | Sign-in links last 10 minutes and allow 5 wrong passwords. Connect again from Claude |
+| New messages don't show up | Open WhatsApp Desktop. The database only syncs while it runs |
+
+## Security
+
+- WhatsApp's databases are opened with SQLite `mode=ro`. The server never writes inside WhatsApp's container.
+- Sign-in is the OAuth 2.1 flow from the [MCP authorization spec](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization), served by the official [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk): protected resource metadata (RFC 9728), authorization server metadata (RFC 8414), dynamic client registration, PKCE S256, refresh token rotation and revocation. Tokens are bound to this server's URL (RFC 8707).
+- Registration only accepts Claude's callback (`https://claude.ai/api/mcp/auth_callback`) and local `http://localhost/callback` URLs, so no other site can receive your sign-in codes.
+- Each wrong password waits 1 second, and a sign-in link dies after 5 wrong tries. There is no global lockout, so a stranger with your URL can't lock you out. The generated password has 144 bits of randomness, which makes guessing hopeless.
+- Requests whose `Host` or `Origin` isn't this server are refused (DNS rebinding protection).
+- The sign-in page runs no third-party code, can't be framed and only posts to this server.
+- Tokens are stored as SHA-256 hashes. Access tokens last 1 hour, refresh tokens 30 days.
+- Anyone with your password and your public URL can read your chats. Treat it like any other password.
+- What Claude reads goes into the conversation. Only connect it to Claude accounts you control.
+
+## Limits
+
+- Read-only on purpose: no sending, reacting or marking as read.
+- Only photos come back as images. Claude can't take audio through MCP, and videos and documents aren't supported yet.
+- Media expires on WhatsApp's servers. Photos you never opened and that are a few weeks old can't be fetched.
+- WhatsApp's database is plain SQLite, but its tables are internal to the app (Core Data), not a public format. An update can rename them. If a tool breaks after an update, open an issue.
+
+## Development
+
+```sh
+uv run whatsapp-mac-mcp
+```
+
+The code is in `src/whatsapp_mac_mcp`: `db.py` reads the database, `media.py` downloads and decrypts photos, `auth.py` is the OAuth provider and sign-in page, `favorites.py` the favorites list, and `server.py` wires it into FastMCP.
+
+## Disclaimer
+
+Not affiliated with WhatsApp or Meta. It reads data that is already on your Mac. Use it only with your own account, in line with WhatsApp's terms and the privacy of the people you talk to.
+
+## License
+
+MIT
