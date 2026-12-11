@@ -23,6 +23,7 @@ from .ratelimit import RateLimit
 
 MAX_N = 200
 MIN_PASSWORD = 16
+MIN_TOKEN = 32
 STATIC_FILES = {"banner.jpg", "icon.png", "favicon.png", "login.css"}
 
 
@@ -44,14 +45,42 @@ def load_password(home):
     return pw, f"It was printed when the server first started. Find it again on the Mac with <code>cat {html.escape(shown)}</code>"
 
 
+def home_dir():
+    home = os.path.expanduser(os.environ.get("WA_MCP_HOME", "~/.config/whatsapp-mac-mcp"))
+    os.makedirs(home, mode=0o700, exist_ok=True)
+    return home
+
+
+def load_token(home):
+    """Optional static bearer token for clients that can't do the OAuth sign-in. Off unless set."""
+    env = os.environ.get("WA_MCP_TOKEN", "")
+    path = os.path.join(home, "token")
+    if env:
+        token = env
+    elif os.path.exists(path):
+        with open(path) as fh:
+            token = fh.read().strip()
+    else:
+        return ""
+    if len(token) < MIN_TOKEN:
+        sys.exit(f"The static token must have at least {MIN_TOKEN} characters.")
+    return token
+
+
+def new_token(home):
+    path = os.path.join(home, "token")
+    token = secrets.token_urlsafe(32)
+    write_private(path, token)
+    print(f"Static token: {token}\nSaved in {path}. Restart the server to use it. Delete that file and restart to turn it off.")
+
+
 def create_app():
     port = int(os.environ.get("WA_MCP_PORT", "8765"))
     public = os.environ.get("WA_MCP_PUBLIC", f"http://127.0.0.1:{port}").rstrip("/")
     resource = public + "/mcp"
-    home = os.path.expanduser(os.environ.get("WA_MCP_HOME", "~/.config/whatsapp-mac-mcp"))
-    os.makedirs(home, mode=0o700, exist_ok=True)
+    home = home_dir()
     password, hint = load_password(home)
-    provider = Provider(home, resource, public + "/login", password, hint)
+    provider = Provider(home, resource, public + "/login", password, hint, load_token(home))
     favorites = Favorites(home)
     local = [f"127.0.0.1:{port}", f"localhost:{port}"]
 
@@ -150,6 +179,8 @@ def create_app():
 
 
 def main():
+    if sys.argv[1:] == ["new-token"]:
+        return new_token(home_dir())
     mcp, port, resource = create_app()
     host = os.environ.get("WA_MCP_HOST", "127.0.0.1")
     print(f"WhatsApp MCP listening on http://{host}:{port}/mcp, public URL {resource}", file=sys.stderr)
