@@ -81,7 +81,42 @@ WA_MCP_PUBLIC=https://your-mac.your-tailnet.ts.net whatsapp-mac-mcp
 
 `WA_MCP_PUBLIC` must be the exact address Claude uses, without `/mcp`. Requests for any other host are refused. Turn the tunnel off with `tailscale funnel --https=443 off`. Cloudflare Tunnel and ngrok work the same way.
 
-The server runs while its terminal is open. To keep it up after reboots, start it from a LaunchAgent and give Full Disk Access to the program the LaunchAgent runs.
+### Tailnet only
+
+If every client that talks to the server is on your tailnet (Claude Code on another machine, a self-hosted agent), you don't need Funnel. `tailscale serve` gives the same HTTPS address, reachable only from your own devices:
+
+```sh
+tailscale serve --bg --https=8765 http://127.0.0.1:8765
+WA_MCP_PUBLIC=https://your-mac.your-tailnet.ts.net:8765 whatsapp-mac-mcp
+```
+
+Keep the port in `WA_MCP_PUBLIC` when it isn't 443. Any free port works, so this can sit next to something you already serve on 443. Turn it off with `tailscale serve --https=8765 off`.
+
+claude.ai and the Claude desktop and mobile apps can't use a tailnet-only address, because they connect from Anthropic's cloud.
+
+### Keeping it running
+
+The server runs while its terminal is open. To keep it up after reboots, start it from a LaunchAgent.
+
+A LaunchAgent doesn't inherit your terminal's Full Disk Access. macOS checks the program that is actually running, which for a `uv tool` install is uv's Python, not the `whatsapp-mac-mcp` script. Find it with:
+
+```sh
+realpath "$(uv tool dir)/whatsapp-mac-mcp/bin/python"
+```
+
+and add that file in System Settings › Privacy & Security › Full Disk Access. Every script run by that Python gets the same access, so keep that in mind.
+
+## Other MCP clients
+
+Sign-in is only allowed to send you back to Claude (`https://claude.ai/api/mcp/auth_callback`) or to an app on the same machine (`http://localhost:<port>/callback`). A different MCP client with its own web callback is refused at registration with `invalid_redirect_uri`, and the error shows the URL it asked for.
+
+To allow it, list the exact callback URL in `WA_MCP_CALLBACKS`:
+
+```sh
+WA_MCP_CALLBACKS=https://agent.example.com/oauth/callback whatsapp-mac-mcp
+```
+
+Separate several with commas or spaces. They must be full `https://` URLs and are matched exactly, with no wildcards. Only add callbacks of apps you run or trust: after you type your password, that URL receives the code that gives access to your chats.
 
 ## Updating
 
@@ -95,7 +130,8 @@ Your password, sign-in state and favorites stay where they are, so Claude stays 
 
 | Variable | Default | |
 |---|---|---|
-| `WA_MCP_PUBLIC` | `http://127.0.0.1:8765` | Public base URL, without `/mcp`. Must match the URL Claude uses |
+| `WA_MCP_PUBLIC` | `http://127.0.0.1:8765` | Public base URL, without `/mcp`. Must match the URL Claude uses, port included |
+| `WA_MCP_CALLBACKS` | none | Extra sign-in callback URLs for [other MCP clients](#other-mcp-clients), exact `https://` URLs separated by commas |
 | `WA_MCP_PASSWORD` | random, saved to a file | Your own sign-in password, 16+ characters |
 | `WA_MCP_PORT` | `8765` | Local port |
 | `WA_MCP_HOST` | `127.0.0.1` | Bind address. Keep it on localhost and let the tunnel reach it |
@@ -109,6 +145,8 @@ Your password, sign-in state and favorites stay where they are, so Claude stays 
 |---|---|
 | `WhatsApp Desktop database not found` | Install and log in to WhatsApp Desktop, give your terminal Full Disk Access, then restart the terminal |
 | The connector fails to authenticate | `WA_MCP_PUBLIC` doesn't match the URL in the connector. Fix it and restart |
+| `invalid_redirect_uri` when connecting | The client isn't Claude. Add the URL from the error to `WA_MCP_CALLBACKS`, see [Other MCP clients](#other-mcp-clients) |
+| Works from the terminal, `database not found` from a LaunchAgent | Full Disk Access has to go to the Python the LaunchAgent runs, see [Keeping it running](#keeping-it-running) |
 | "This sign-in link expired" | Sign-in links last 10 minutes and allow 5 wrong passwords. Connect again from Claude |
 | New messages don't show up | Open WhatsApp Desktop. The database only syncs while it runs |
 
@@ -116,7 +154,7 @@ Your password, sign-in state and favorites stay where they are, so Claude stays 
 
 - WhatsApp's databases are opened with SQLite `mode=ro`. The server never writes inside WhatsApp's container.
 - Sign-in is the OAuth 2.1 flow from the [MCP authorization spec](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization), served by the official [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk): protected resource metadata (RFC 9728), authorization server metadata (RFC 8414), dynamic client registration, PKCE S256, refresh token rotation and revocation. Tokens are bound to this server's URL (RFC 8707).
-- Registration only accepts Claude's callback (`https://claude.ai/api/mcp/auth_callback`) and local `http://localhost/callback` URLs, so no other site can receive your sign-in codes.
+- Registration only accepts Claude's callback (`https://claude.ai/api/mcp/auth_callback`), local `http://localhost/callback` URLs and the exact URLs you list in `WA_MCP_CALLBACKS`, so no other site can receive your sign-in codes.
 - Each wrong password waits 1 second, and a sign-in link dies after 5 wrong tries. There is no global lockout, so a stranger with your URL can't lock you out. The generated password has 144 bits of randomness, which makes guessing hopeless.
 - Every endpoint is rate limited: 5 app registrations per hour, 20 sign-in requests and 30 token requests per minute, 120 tool calls per minute per token. At most 20 sign-ins can be pending at once. Over the limit the server answers 429 for a few seconds.
 - Apps that still hold a valid token are never dropped to make room for new registrations, so flooding the registration endpoint can't disconnect you.
