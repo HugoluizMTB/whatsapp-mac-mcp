@@ -222,3 +222,17 @@ def test_local_files_cannot_escape_the_media_folder(world, ana, tmp_path):
     (tmp_path / "secret.txt").write_text("private")
     pk = world.message(ana, "notes.txt", kind=8, path="../secret.txt", mime="text/plain")
     assert content.get(pk) == "The file is not on this Mac and has no server link."
+
+
+def test_an_empty_local_file_falls_back_to_the_server(world, ana, server):
+    server["files"][URL] = encrypted(JPEG, db.PHOTO)
+    out = content.get(world.message(ana, None, kind=1, path=world.file("Media/a/empty.jpg", b""), url=URL, key=KEY))
+    assert isinstance(out, Image) and out.data == JPEG
+
+
+def test_a_long_audio_is_not_handed_over_raw(world, ana, server):
+    pk = world.message(ana, None, kind=3, url=URL, key=KEY, mime="audio/mpeg", duration=1200, size=20 * 1048576)
+    out = content.get(pk)
+    assert out == ("Audio (20:00, 20.0 MB). This server has no transcriber set up (WA_MCP_TRANSCRIBE). "
+                   "The file has 20.0 MB, more than the 5 MB this server opens.")
+    assert server["asked"] == []

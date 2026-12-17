@@ -192,7 +192,7 @@ def line(row, names):
     if typ in FILES or mpath:
         length = f"{clock(duration)}, " if duration and typ in (VIDEO, AUDIO) else ""
         extra = f" [{kind} #{pk}: {length}{media_state(mpath)}]"
-    elif typ in (CONTACT, LOCATION):
+    elif typ in (CONTACT, LOCATION, LINK):
         extra = f" [{kind} #{pk}]"
     elif typ != 0:
         extra = f" [{kind}]"
@@ -255,7 +255,7 @@ def read_chat(chat, n, since=None, until=None, text=None):
     if until:
         q += " and m.ZMESSAGEDATE<?"; p.append(day(until) + 86400)
     if text:
-        q += " and fold(m.ZTEXT) like ?"; p.append(f"%{fold(text)}%")
+        q += " and instr(fold(m.ZTEXT), ?)>0"; p.append(fold(text))
     q += " order by m.ZMESSAGEDATE desc limit ?"; p.append(n)
     rows = c.execute(q, p).fetchall()[::-1]
     if not rows and since:

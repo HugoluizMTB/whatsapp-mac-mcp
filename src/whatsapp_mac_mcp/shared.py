@@ -49,10 +49,10 @@ def shared_items(kind, chat, since, n):
         prefix = "" if chat else f"[{r[9]} #{r[11]}] "
         if kind == "links":
             title = f"  ({r[13]})" if r[13] else ""
-            out.append(f"{prefix}{db.when(r[1])}  {db.speaker(r, names)}: {r[12]}{title}")
+            out.append(f"{prefix}{db.when(r[1])}  {db.speaker(r, names)}: {r[12]}{title} [link #{r[0]}]")
         else:
             extra = detail(KINDS[kind], r)
             out.append(prefix + db.line(r, names) + (f"  {extra}" if extra else ""))
-    if kind not in ("links", "contacts", "locations"):
+    if kind not in ("contacts", "locations"):
         out.append("Open one with get_media and the number after #.")
     return "\n".join(out)

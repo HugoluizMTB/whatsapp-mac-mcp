@@ -26,7 +26,7 @@ def fetch(it, limit):
     if it.size and it.size > limit:
         raise Unavailable(f"The file has {db.size(it.size)}, more than the {limit // 1048576} MB this server opens.")
     data = db.read_local(it.path, limit)
-    if data is not None:
+    if data:
         return data
     if not it.url:
         raise Unavailable("The file is not on this Mac and has no server link.")
@@ -82,11 +82,14 @@ def video(it):
 
 
 def audio(it, transcriber):
-    data = fetch(it, FILE_LIMIT)
     kind = AUDIO_FORMATS.get((it.mime or "").split(";")[0].strip(), "ogg")
     if not transcriber:
-        return [f"Audio ({facts(it)}). This server has no transcriber set up (WA_MCP_TRANSCRIBE), so here is the "
-                "audio itself.", Audio(data=data, format=kind)]
+        about = f"Audio ({facts(it)}). This server has no transcriber set up (WA_MCP_TRANSCRIBE)"
+        try:
+            return [about + ", so here is the audio itself.", Audio(data=fetch(it, IMAGE_LIMIT), format=kind)]
+        except Unavailable as e:
+            return f"{about}. {e}"
+    data = fetch(it, FILE_LIMIT)
     try:
         return f"Transcript of the audio ({facts(it)}):\n{transcribe.run(transcriber, data, SUFFIXES[kind])}"
     except transcribe.TranscribeError as e:

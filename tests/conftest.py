@@ -24,7 +24,8 @@ create table ZWAMESSAGEDATAITEM (Z_PK integer primary key, ZMESSAGE, ZINDEX defa
 """
 CALL_SCHEMA = """
 create table ZWAAGGREGATECALLEVENT (Z_PK integer primary key, ZINCOMING, ZMISSED, ZVIDEO);
-create table ZWACDCALLEVENT (Z_PK integer primary key, Z1CALLEVENTS, ZDATE, ZDURATION, ZGROUPJIDSTRING);
+create table ZWACDCALLEVENT (Z_PK integer primary key, Z1CALLEVENTS, ZDATE, ZDURATION, ZGROUPJIDSTRING,
+    ZGROUPCALLCREATORUSERJIDSTRING);
 create table ZWACDCALLEVENTPARTICIPANT (Z_PK integer primary key, Z1PARTICIPANTS, ZJIDSTRING);
 """
 MEDIA_COLUMNS = {"path": "ZMEDIALOCALPATH", "url": "ZMEDIAURL", "key": "ZMEDIAKEY", "thumb": "ZXMPPTHUMBPATH",
@@ -103,11 +104,12 @@ class World:
             fh.write(data)
         return relative
 
-    def call(self, jid, minutes_ago=0, duration=0, incoming=1, missed=0, video=0, group=None):
+    def call(self, jid, minutes_ago=0, duration=0, incoming=1, missed=0, video=0, group=None, creator=None):
         agg = self.insert(self.calls, "ZWAAGGREGATECALLEVENT", ZINCOMING=incoming, ZMISSED=missed, ZVIDEO=video)
         event = self.insert(self.calls, "ZWACDCALLEVENT", Z1CALLEVENTS=agg, ZDATE=self.at(minutes_ago), ZDURATION=duration,
-                            ZGROUPJIDSTRING=group)
-        self.insert(self.calls, "ZWACDCALLEVENTPARTICIPANT", Z1PARTICIPANTS=event, ZJIDSTRING=jid)
+                            ZGROUPJIDSTRING=group, ZGROUPCALLCREATORUSERJIDSTRING=creator)
+        if jid:
+            self.insert(self.calls, "ZWACDCALLEVENTPARTICIPANT", Z1PARTICIPANTS=event, ZJIDSTRING=jid)
 
 
 @pytest.fixture
@@ -118,4 +120,5 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "CONTACTS", w.paths["contacts"])
     monkeypatch.setattr(db, "MEDIA", w.media)
     inbox.ME.clear()
+    inbox.SCANNED.clear()
     return w

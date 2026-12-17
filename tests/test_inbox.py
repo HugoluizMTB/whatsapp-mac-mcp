@@ -203,3 +203,43 @@ def test_read_receipts_with_a_contact_use_the_message_state(world):
 def test_blobs_that_are_not_protobuf_are_ignored():
     assert proto.fields(b"\xff\xff\xff") == [] and proto.fields(None) == [] and proto.fields(b"\x0a\x09abc") == []
     assert proto.quoted(b"garbage") is None and proto.mentions(None) == [] and proto.receipts(b"\x12") == (0, 0)
+
+
+def test_search_takes_percent_and_underscore_literally(world):
+    ana = world.chat("Ana", ANA)
+    world.message(ana, "user id 1000", minutes_ago=3)
+    world.message(ana, "set user_id to 100%", minutes_ago=2)
+    assert inbox.search("user_id", 40, None, "all").startswith("# 1 messages")
+    assert inbox.search("100%", 40, None, "all").startswith("# 1 messages")
+    assert inbox.search("__", 40, None, "all") == "No messages match."
+    assert db.read_chat("Ana", 10, text="user_id").startswith(f"# Ana (#{ana}), 1 messages")
+
+
+def test_channels_bots_and_broadcast_lists_are_not_chats(world):
+    world.message(world.chat("Ana", ANA, unread=1), "hi")
+    for name, jid in (("News", "120363111@newsletter"), ("Meta AI", "13135550002@bot"), ("List", "1700000000@broadcast")):
+        world.message(world.chat(name, jid, unread=9), "noise")
+    for view in ("recent", "unread"):
+        out = inbox.list_chats(view, 50, 14)
+        assert out.startswith("# 1 ") and "Ana" in out and "News" not in out and "Meta AI" not in out and "List" not in out
+
+
+def test_whats_new_is_not_crowded_out_by_my_own_messages(world):
+    ana = world.chat("Ana", ANA)
+    world.message(ana, "the one that matters", minutes_ago=50)
+    bruno = world.chat("Bruno", BRUNO)
+    for i in range(6):
+        world.message(bruno, f"me again {i}", me=1, minutes_ago=10 - i)
+    out = inbox.whats_new("1h", 3, "all")
+    assert "the one that matters" in out and "me again" not in out
+
+
+def test_mentions_match_any_of_the_ids_i_go_by(world):
+    team, carla = group_with_a_message_of_mine(world)
+    other = world.chat("Other", "120363000000000002@g.us")
+    world.message(other, "mine too", me=1, stanza="MINE2", minutes_ago=90 * 1440)
+    world.message(other, "old", minutes_ago=80 * 1440, metadata=pb((5, "MINE2"), (6, "5511900000000@s.whatsapp.net")))
+    world.message(team, "recent reply", member=carla, minutes_ago=30, metadata=pb((5, "MINE1"), (6, MY_LID)))
+    world.message(other, "@5511900000000 hey", minutes_ago=20, metadata=pb((8, "5511900000000@s.whatsapp.net")))
+    out = inbox.replies_to_me("1d", 40)
+    assert out.startswith("# 2 replies") and "hey (mentions you)" in out and "recent reply" in out

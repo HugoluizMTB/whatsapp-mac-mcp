@@ -9,6 +9,7 @@ STATUS = {1: "sent", 6: "delivered", 8: "read"}
 SNIPPET = 80
 SCAN = 20000
 ME = set()
+SCANNED = []
 
 
 def ago(seconds):
@@ -28,9 +29,10 @@ def list_chats(show, n, days):
 
 
 def recent(c, n, only_unread):
-    """Chats by latest activity. WhatsApp pins a chat by moving its ZLASTMESSAGEDATE past the year 3000,
-    so the date shown and sorted by is the one of the last message."""
-    where = "where s.ZCONTACTJID not like '%status%'" + (" and s.ZUNREADCOUNT<>0" if only_unread else "")
+    """Chats by latest activity: people and groups, not channels, broadcast lists or statuses. WhatsApp
+    pins a chat by moving its ZLASTMESSAGEDATE past the year 3000, so the date shown and sorted by is the
+    one of the last message."""
+    where = f"where {db.CHATS['all']}" + (" and s.ZUNREADCOUNT<>0" if only_unread else "")
     total = c.execute(f"select count(*) from ZWACHATSESSION s {where}").fetchone()[0]
     if not total:
         return "No unread chats." if only_unread else "No chats found."
@@ -68,14 +70,14 @@ def whats_new(since, n, chats):
     """Messages since a moment, grouped by chat, for the chats where somebody else wrote."""
     c = db.connect()
     start = db.start(since)
+    theirs = f"select ZCHATSESSION from ZWAMESSAGE where ZISFROMME=0 and ZMESSAGEDATE>=? and ZMESSAGETYPE in {CONTENT}"
     rows = c.execute(f"select {COLS}, m.ZCHATSESSION, s.ZCONTACTJID, s.ZUNREADCOUNT {FROM}"
                      f"where m.ZMESSAGEDATE>=? and m.ZMESSAGETYPE in {CONTENT} and {db.scope(chats)} "
-                     "order by m.ZMESSAGEDATE desc limit ?", (start, n + 1)).fetchall()
+                     f"and m.ZCHATSESSION in ({theirs}) order by m.ZMESSAGEDATE desc limit ?", (start, start, n + 1)).fetchall()
     cut = len(rows) > n
     grouped = {}
     for r in rows[:n]:
         grouped.setdefault(r[11], []).append(r)
-    grouped = {pk: rs for pk, rs in grouped.items() if not all(r[2] for r in rs)}
     period = f"since {when(start)} (now {when(time.time() - EPOCH)})"
     if not grouped:
         return f"Nothing new {period}."
@@ -95,7 +97,7 @@ def search(text, n, since, chats):
     if len(needle) < 2:
         raise NotFound("Give at least two characters to search for.")
     c = db.connect()
-    q, p = f"select {COLS}, m.ZCHATSESSION {FROM}where fold(m.ZTEXT) like ? and {db.scope(chats)}", [f"%{needle}%"]
+    q, p = f"select {COLS}, m.ZCHATSESSION {FROM}where instr(fold(m.ZTEXT), ?)>0 and {db.scope(chats)}", [needle]
     if since:
         q += " and m.ZMESSAGEDATE>=?"; p.append(db.start(since))
     rows = c.execute(q + " order by m.ZMESSAGEDATE desc limit ?", p + [n]).fetchall()
@@ -123,11 +125,12 @@ def quoting_me(c, rows):
 
 
 def my_jids(c, found):
-    """Remembered once known. When the period asked for has no reply to me, the latest messages of all
-    time are tried once."""
-    if found or ME:
-        ME.update(found)
+    """I can go by more than one JID (a LID and a phone number), so besides what the period asked for
+    shows, the latest messages of all time are scanned, once per run of the server."""
+    ME.update(found)
+    if SCANNED:
         return ME
+    SCANNED.append(True)
     rows = c.execute("select m.Z_PK, m.ZCHATSESSION, i.ZMETADATA from ZWAMESSAGE m join ZWAMEDIAITEM i on i.Z_PK=m.ZMEDIAITEM "
                      "where m.ZISFROMME=0 and i.ZMETADATA is not null order by m.Z_PK desc limit ?", (SCAN,)).fetchall()
     ME.update(quoting_me(c, rows)[1])

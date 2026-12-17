@@ -21,7 +21,8 @@ def list_calls(n, missed, since):
     c = db.connect()
     names = db.people(c)
     groups = dict(c.execute("select ZCONTACTJID, ZPARTNERNAME from ZWACHATSESSION where ZCONTACTJID like '%@g.us'"))
-    q, p = ("select e.Z_PK, e.ZDATE, e.ZDURATION, e.ZGROUPJIDSTRING, a.ZINCOMING, a.ZMISSED, a.ZVIDEO "
+    q, p = ("select e.Z_PK, e.ZDATE, e.ZDURATION, e.ZGROUPJIDSTRING, a.ZINCOMING, a.ZMISSED, a.ZVIDEO, "
+            "e.ZGROUPCALLCREATORUSERJIDSTRING "
             "from ZWACDCALLEVENT e join ZWAAGGREGATECALLEVENT a on a.Z_PK=e.Z1CALLEVENTS where 1"), []
     if missed:
         q += " and a.ZINCOMING=1 and a.ZMISSED=1"
@@ -30,9 +31,12 @@ def list_calls(n, missed, since):
     with sqlite3.connect(f"file:{db.CALLS}?mode=ro", uri=True) as calls:
         rows = calls.execute(q + " order by e.ZDATE desc limit ?", p + [n]).fetchall()
         out = []
-        for pk, date, duration, group, incoming, was_missed, video in rows[::-1]:
-            who = ", ".join(db.person(names, jid) for (jid,) in calls.execute(
-                "select ZJIDSTRING from ZWACDCALLEVENTPARTICIPANT where Z1PARTICIPANTS=?", (pk,))) or "unknown"
+        for pk, date, duration, group, incoming, was_missed, video, creator in rows[::-1]:
+            others = [jid for (jid,) in calls.execute(
+                "select ZJIDSTRING from ZWACDCALLEVENTPARTICIPANT where Z1PARTICIPANTS=?", (pk,))]
+            if not others and incoming and creator:
+                others = [creator]  # some calls only record who started them
+            who = ", ".join(db.person(names, jid) for jid in others) or "unknown"
             where = f" (group {groups.get(group, group.split('@')[0])})" if group else ""
             out.append(f"{when(date)}  {describe(incoming, was_missed, video, duration, who)}{where}")
     if not out:

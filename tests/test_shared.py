@@ -14,7 +14,9 @@ def test_links_come_with_their_title_and_sender(world):
     world.message(team, "no link", member=carla, minutes_ago=5)
     out = shared.shared_items("links", None, None, 40).split("\n")
     assert out[0] == "# 1 links, newest last"
-    assert out[1].startswith(f"[Team #{team}] ") and out[1].endswith("Carla: https://example.com/post  (A post)")
+    assert out[1].startswith(f"[Team #{team}] ") and out[1].endswith(f"Carla: https://example.com/post  (A post) [link #{link}]")
+    assert out[2] == "Open one with get_media and the number after #."
+    assert db.read_chat("Team", 10).split("\n")[1].endswith(f"post [link #{link}]")
 
 
 def test_documents_in_one_chat_list_name_size_and_how_to_open(world):
@@ -85,6 +87,14 @@ def test_calls_say_direction_outcome_and_who(world):
     missed = calls.list_calls(30, True, "2h")
     assert missed.startswith("# 1 missed calls") and "Ana Souza" in missed and "Bruno" not in missed
     assert calls.list_calls(30, True, "5m") == "No missed calls."
+
+
+def test_a_call_with_no_participant_row_names_who_started_it(world):
+    world.message(world.chat("Bruno", BRUNO), "hi")
+    world.call(None, minutes_ago=5, missed=1, creator=BRUNO)
+    world.call(None, minutes_ago=1, incoming=0, creator="999888777@lid")
+    out = calls.list_calls(30, False, None).split("\n")
+    assert out[1].endswith("missed call from Bruno") and out[2].endswith("call to unknown, not answered")
 
 
 def test_calls_without_a_call_database(world, monkeypatch):

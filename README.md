@@ -70,7 +70,7 @@ The server runs that command with the path of the audio file as the last argumen
 
 The first transcription downloads the model (about 1.5 GB for `turbo`, 75 MB for `tiny`). Run the command once by hand on any audio file to get that out of the way.
 
-Without `WA_MCP_TRANSCRIBE`, `get_media` returns the audio file itself, for clients that can play it.
+Without `WA_MCP_TRANSCRIBE`, `get_media` returns the audio file itself when it has up to 5 MB, for clients that can play it.
 
 ## What the database can and can't tell
 
@@ -112,7 +112,7 @@ Lost it? `cat ~/.config/whatsapp-mac-mcp/password`. To pick your own, set `WA_MC
 
 This page opens. It shows which app is asking and what it can do. Type the password and you're done. Claude keeps the session for 30 days and renews it on its own.
 
-<p align="center"><img src="docs/login.jpg" alt="Sign-in page: requested by Claude (claude.ai), can read chats and see photos, can't send, delete or change anything, password field and Allow access button" width="720"></p>
+<p align="center"><img src="docs/login.jpg" alt="Sign-in page: requested by Claude (claude.ai), can read chats and open what was sent in them, can't send, delete or change anything, password field and Allow access button" width="720"></p>
 
 ## Public URL
 
