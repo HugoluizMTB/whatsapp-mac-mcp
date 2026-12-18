@@ -1,8 +1,8 @@
+import asyncio
 import html
 import os
 import secrets
 import sys
-import urllib.error
 from urllib.parse import urlparse
 
 import uvicorn
@@ -11,12 +11,12 @@ from mcp.server.auth.settings import (
     ClientRegistrationOptions,
     RevocationOptions,
 )
-from mcp.server.fastmcp import FastMCP, Image
+from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.requests import Request
 from starlette.responses import FileResponse, Response
 
-from . import db, media
+from . import calls, content, db, groups, inbox, shared, transcribe
 from .auth import SCOPE, STATIC, Provider, extra_callbacks, write_private
 from .favorites import Favorites
 from .ratelimit import RateLimit
@@ -57,6 +57,10 @@ def create_app():
         sys.exit(f"WA_MCP_CALLBACKS: {e}")
     provider = Provider(home, resource, public + "/login", password, hint, callbacks)
     favorites = Favorites(home)
+    try:
+        transcriber = transcribe.command(os.environ.get("WA_MCP_TRANSCRIBE", ""))
+    except transcribe.TranscribeError as e:
+        sys.exit(f"WA_MCP_TRANSCRIBE: {e}")
     local = [f"127.0.0.1:{port}", f"localhost:{port}"]
 
     mcp = FastMCP(
@@ -91,6 +95,46 @@ def create_app():
         return safe(db.find_chats, term)
 
     @mcp.tool()
+    def list_chats(show: str = "recent", n: int = 50, days: int = 14) -> str:
+        """List chats with #id, last message date and unread count, without any message text. show picks the view: "recent" (latest activity), "unread" (only chats with unread messages: the quick way to check whether something new arrived), "waiting_for_me" (one-to-one chats where the last message is theirs) or "waiting_for_them" (where the last message is the user's, with whether it was delivered or read). days limits the two waiting views to chats active in that period."""
+        return safe(inbox.list_chats, show, max(1, min(n, MAX_N)), max(1, min(days, 365)))
+
+    @mcp.tool()
+    def whats_new(since: str = "24h", n: int = 100, chats: str = "all") -> str:
+        """Messages that arrived since a moment, across every chat, grouped by chat. since is a span back from now (30m, 12h, 3d), a date (YYYY-MM-DD) or a date and time (YYYY-MM-DD HH:MM). chats is "all", "contacts" or "groups". The first line says what time it is now, so the next call can pick up from there."""
+        return safe(inbox.whats_new, since, max(1, min(n, MAX_N)), chats)
+
+    @mcp.tool()
+    def search_messages(text: str, n: int = 40, since: str | None = None, chats: str = "all") -> str:
+        """Search every chat for messages containing a text, ignoring case and accents. since narrows it (2h, 3d, YYYY-MM-DD); chats is "all", "contacts" or "groups". To search inside one chat, use read_chat with text."""
+        return safe(inbox.search, text, max(1, min(n, MAX_N)), since, chats)
+
+    @mcp.tool()
+    def replies_to_me(since: str = "7d", n: int = 40) -> str:
+        """What other people wrote in groups as a reply to one of the user's messages, or mentioning the user with @. since is a span back from now (12h, 7d) or a date."""
+        return safe(inbox.replies_to_me, since, max(1, min(n, MAX_N)))
+
+    @mcp.tool()
+    def read_receipts(chat: str, n: int = 10) -> str:
+        """Whether the user's latest messages in a chat (name, #id or number) were sent, delivered or read. In groups, how many members read each one."""
+        return safe(inbox.read_receipts, chat, max(1, min(n, MAX_N)))
+
+    @mcp.tool()
+    def shared_items(kind: str, chat: str | None = None, since: str | None = None, n: int = 40) -> str:
+        """List what was shared, by kind: "links", "documents", "photos", "videos", "audio", "locations" or "contacts". In one chat (name, #id or number) or, without chat, in all of them. Links come with their page title, documents with name and size, locations with coordinates, contacts with their numbers."""
+        return safe(shared.shared_items, kind, chat, since, max(1, min(n, MAX_N)))
+
+    @mcp.tool()
+    def group_info(chat: str) -> str:
+        """Details of a group (name or #id): when it was created and by whom, its members and admins, and who left or was removed."""
+        return safe(groups.group_info, chat)
+
+    @mcp.tool()
+    def list_calls(n: int = 30, missed: bool = False, since: str | None = None) -> str:
+        """WhatsApp calls, with who, when, direction and duration. missed=True lists only the calls the user missed. WhatsApp Desktop only keeps the last few weeks."""
+        return safe(calls.list_calls, max(1, min(n, MAX_N)), missed, since)
+
+    @mcp.tool()
     def read_chat(chat: str, n: int = 60, since: str | None = None, until: str | None = None, text: str | None = None) -> str:
         """Read messages from one chat (name, #id or number), oldest first. since/until are YYYY-MM-DD; text filters by a snippet."""
         return safe(db.read_chat, chat, max(1, min(n, MAX_N)), since, until, text)
@@ -121,23 +165,12 @@ def create_app():
         return safe(favorites.recent, days, max(1, min(n, MAX_N)))
 
     @mcp.tool()
-    def view_photo(message: int):
-        """Show the photo of a message. Use the number after "photo #" in read_chat or messages_from output. Photos not downloaded on the Mac are fetched from WhatsApp's media server while they still exist there (a few weeks)."""
+    async def get_media(message: int, page: int = 1):
+        """Open what a message carries. Use the number after "#" in the brackets of a message line, like "photo #48211". A photo or sticker comes back as the image (or its small preview once WhatsApp's server no longer has it), a voice message or audio as its transcript, a PDF, Word or text document as its text (page moves through a long one), a video as its preview frame, a location as coordinates, a contact card as name and numbers, a link as its title and summary."""
         try:
-            found = db.photo(message)
+            return await asyncio.to_thread(content.get, message, max(1, page), transcriber)
         except db.NotFound as e:
             return str(e)
-        try:
-            data = db.read_local(found.path) or media.download(found.url, found.key, db.PHOTO)
-            return Image(data=data, format=media.image_format(data))
-        except urllib.error.HTTPError as e:
-            if e.code in (403, 404, 410):
-                return f"WhatsApp no longer has this photo on its server (HTTP {e.code})."
-            return f"Download failed: HTTP {e.code}"
-        except (urllib.error.URLError, TimeoutError) as e:
-            return f"Download failed: {e}"
-        except media.MediaError as e:
-            return f"Could not open the photo: {e}"
 
     @mcp.custom_route("/login", methods=["GET", "POST"])
     async def login(request: Request):
