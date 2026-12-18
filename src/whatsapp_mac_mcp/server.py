@@ -17,7 +17,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, Response
 
 from . import db, media
-from .auth import SCOPE, STATIC, Provider, write_private
+from .auth import SCOPE, STATIC, Provider, extra_callbacks, write_private
 from .favorites import Favorites
 from .ratelimit import RateLimit
 
@@ -51,7 +51,11 @@ def create_app():
     home = os.path.expanduser(os.environ.get("WA_MCP_HOME", "~/.config/whatsapp-mac-mcp"))
     os.makedirs(home, mode=0o700, exist_ok=True)
     password, hint = load_password(home)
-    provider = Provider(home, resource, public + "/login", password, hint)
+    try:
+        callbacks = extra_callbacks(os.environ.get("WA_MCP_CALLBACKS", ""))
+    except ValueError as e:
+        sys.exit(f"WA_MCP_CALLBACKS: {e}")
+    provider = Provider(home, resource, public + "/login", password, hint, callbacks)
     favorites = Favorites(home)
     local = [f"127.0.0.1:{port}", f"localhost:{port}"]
 
