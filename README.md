@@ -10,10 +10,18 @@ It works with Claude Code on the same Mac and, through an HTTPS tunnel, with cla
 
 | Tool | What it does |
 |---|---|
-| `find_chats(term)` | Finds chats by contact name, group name or phone number. Lists `#id`, message count, last message and the groups the person is in |
+| `list_chats(show, n, days)` | Lists chats with `#id`, last message date and unread count, without any message text. `show` picks the view: `recent`, `unread` (only chats with unread messages), `waiting_for_me` (one-to-one chats where the last message is theirs) or `waiting_for_them` (where the last message is yours, with whether it was delivered or read) |
+| `whats_new(since, n, chats)` | What arrived since a moment, across every chat, grouped by chat. `since` is a span back from now (`30m`, `12h`, `3d`), a date or a date and time |
+| `find_chats(term)` | Finds chats by contact name, group name or phone number. Lists `#id`, message count, unread count, last message and the groups the person is in |
 | `read_chat(chat, n, since, until, text)` | Reads the last `n` messages of a chat (name, `#id` or number), with an optional date range and text filter |
+| `search_messages(text, n, since, chats)` | Searches every chat for a text, ignoring case and accents |
 | `messages_from(person, n, since)` | Everything one person sent across all your groups |
-| `view_photo(message)` | Shows the photo of a message. If it was never downloaded on the Mac, it is fetched from WhatsApp's media server and decrypted with the key stored in your local database, while the server still has it (usually a few weeks) |
+| `replies_to_me(since, n)` | What people wrote in groups as a reply to one of your messages, or mentioning you with @ |
+| `read_receipts(chat, n)` | Whether your latest messages in a chat were sent, delivered or read. In groups, how many members read each one |
+| `shared_items(kind, chat, since, n)` | What was shared, in one chat or in all of them: `links` (with page title), `documents`, `photos`, `videos`, `audio`, `locations` or `contacts` |
+| `get_media(message, page)` | Opens what a message carries: a photo or sticker as the image, a voice message as its transcript, a PDF, Word or text document as its text, a video as its preview frame, a location as coordinates, a contact card as name and numbers, a link as title and summary. See [Photos, audio and documents](#photos-audio-and-documents) |
+| `group_info(chat)` | A group's creation date and creator, members and admins, and who left |
+| `list_calls(n, missed, since)` | Your WhatsApp calls: who, when, direction and duration. `missed=true` keeps the ones you missed |
 | `add_favorite(chat, note)` | Saves a contact or group to your favorites, with an optional note ("client, Atlas project") |
 | `remove_favorite(chat)` | Takes it off the list |
 | `list_favorites()` | Your favorites and their notes |
@@ -33,7 +41,43 @@ Things you can ask:
 - *"What did Ana say about the release in the dev group this week?"*
 - *"Add Ana to my favorites, she's the client for the Atlas project."*
 - *"Anything from my favorites today?"*
+- *"Do I have unread chats? Who am I leaving without an answer?"*
+- *"What came in over the last two hours?"*
+- *"Did anyone reply to me or mention me in the groups this week?"*
+- *"What does the voice message Ana just sent say?"*
+- *"Summarize the PDF Bruno sent to the finance group."*
+- *"Did Carla read my message? Did I miss any calls?"*
 - *"Show me the photo Bruno sent yesterday."*
+
+## Photos, audio and documents
+
+WhatsApp Desktop only downloads a file when you open it, so most files are not on the Mac. `get_media` uses the local copy when there is one. Otherwise it fetches the file from WhatsApp's media server and decrypts it with the key stored in your local database. That server keeps files for a few weeks.
+
+- **Photos and stickers** up to 5 MB come back as the image. Once the server has dropped a photo, you get the small preview WhatsApp keeps on the Mac, when it has one.
+- **Documents** up to 25 MB come back as text: PDF (unless it is a scan or password protected), Word (`.docx`) and anything already text, such as Markdown, CSV or JSON. Long ones come in pages of 30,000 characters. Images sent as documents come back as images.
+- **Videos and GIFs** are never downloaded. You get the duration, the size and the preview frame.
+- **Locations, contact cards and links** come back as text.
+
+### Transcribing voice messages
+
+Claude can't listen to audio, so a voice message is only useful as text. Point `WA_MCP_TRANSCRIBE` at a speech-to-text program on the Mac and `get_media` returns the transcript. The audio never leaves the Mac. With [openai-whisper](https://github.com/openai/whisper) (`brew install openai-whisper`):
+
+```sh
+WA_MCP_TRANSCRIBE="whisper --model turbo --language pt --fp16 False" whatsapp-mac-mcp
+```
+
+The server runs that command with the path of the audio file as the last argument, or wherever you write `{file}`, and returns what the program prints. Any program that follows this works. It runs in a temporary folder that is deleted afterwards, without this server's own `WA_MCP_*` settings, and has 4 minutes to finish.
+
+The first transcription downloads the model (about 1.5 GB for `turbo`, 75 MB for `tiny`). Run the command once by hand on any audio file to get that out of the way.
+
+Without `WA_MCP_TRANSCRIBE`, `get_media` returns the audio file itself when it has up to 5 MB, for clients that can play it.
+
+## What the database can and can't tell
+
+- **Unread counts** are the ones of WhatsApp Desktop on this Mac. They only move while the app is open.
+- **Read receipts** come from what your contacts' phones report. With read receipts turned off in WhatsApp's privacy settings, by you or by them, one-to-one messages never show as read. Groups always report.
+- **Calls** go back only a few weeks. WhatsApp Desktop doesn't keep more.
+- **Members who left a group** are the ones WhatsApp recorded on this Mac. It doesn't tell leaving from being removed.
 
 ## Requirements
 
@@ -68,7 +112,7 @@ Lost it? `cat ~/.config/whatsapp-mac-mcp/password`. To pick your own, set `WA_MC
 
 This page opens. It shows which app is asking and what it can do. Type the password and you're done. Claude keeps the session for 30 days and renews it on its own.
 
-<p align="center"><img src="docs/login.jpg" alt="Sign-in page: requested by Claude (claude.ai), can read chats and see photos, can't send, delete or change anything, password field and Allow access button" width="720"></p>
+<p align="center"><img src="docs/login.jpg" alt="Sign-in page: requested by Claude (claude.ai), can read chats and open what was sent in them, can't send, delete or change anything, password field and Allow access button" width="720"></p>
 
 ## Public URL
 
@@ -184,8 +228,8 @@ Your password, sign-in state and favorites stay where they are, so Claude stays 
 ## Limits
 
 - Read-only on purpose: no sending, reacting or marking as read.
-- Only photos come back as images. Claude can't take audio through MCP, and videos and documents aren't supported yet.
-- Media expires on WhatsApp's servers. Photos you never opened and that are a few weeks old can't be fetched.
+- Videos can't be watched: you get the preview frame. Voice messages need a transcriber on the Mac. Spreadsheets, slides and archives aren't read.
+- Media expires on WhatsApp's servers. Files you never opened and that are a few weeks old can't be fetched; for photos, the small preview is what is left.
 - WhatsApp's database is plain SQLite, but its tables are internal to the app (Core Data), not a public format. An update can rename them. If a tool breaks after an update, open an issue.
 
 ## Development
@@ -196,7 +240,20 @@ cd whatsapp-mac-mcp
 uv run whatsapp-mac-mcp
 ```
 
-The code is in `src/whatsapp_mac_mcp`: `db.py` reads the database, `media.py` downloads and decrypts photos, `auth.py` is the OAuth provider and sign-in page, `favorites.py` the favorites list, and `server.py` wires it into FastMCP.
+The code is in `src/whatsapp_mac_mcp`:
+
+- `db.py` reads the database: chats, messages, names.
+- `inbox.py` has the views over many chats: unread, waiting, what's new, search, replies and mentions, read receipts.
+- `shared.py`, `groups.py` and `calls.py` list shared items, group details and call history.
+- `content.py` opens what a message carries, with `media.py` (download and decryption), `documents.py` (text out of PDF and Word) and `transcribe.py` (voice to text).
+- `proto.py` reads the two protobuf blobs WhatsApp keeps next to a message: who it quotes and mentions, and who read it.
+- `auth.py` is the OAuth provider and sign-in page, `favorites.py` the favorites list, and `server.py` wires it all into FastMCP.
+
+Tests run against a small WhatsApp database built in a temporary folder, never against yours:
+
+```sh
+uv run pytest
+```
 
 ## Disclaimer
 
