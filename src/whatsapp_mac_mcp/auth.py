@@ -24,6 +24,8 @@ from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse
 
+from .factors import write_private
+
 SCOPE = "whatsapp"
 ACCESS_TTL = 3600
 REFRESH_TTL = 30 * 86400
@@ -38,19 +40,14 @@ CALLBACK_RE = re.compile(r"^(https://claude\.ai/api/mcp/auth_callback|http://(lo
 STATIC = files("whatsapp_mac_mcp") / "static"
 LOGIN = Template(STATIC.joinpath("login.html").read_text())
 MESSAGE = Template(STATIC.joinpath("message.html").read_text())
+SETUP = Template(STATIC.joinpath("setup.html").read_text())
 ERROR_ICON = STATIC.joinpath("error-icon.svg").read_text().strip()
+CHECK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>'
+
 
 
 def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
-
-
-def write_private(path, text):
-    tmp = path + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as fh:
-        fh.write(text)
-    os.replace(tmp, path)
 
 
 def extra_callbacks(value):
@@ -88,7 +85,7 @@ def page(template, status=200, form_action=(), **values):
 
 
 class Provider:
-    def __init__(self, home, resource, login_url, password, password_hint, callbacks=frozenset(), token=""):
+    def __init__(self, home, resource, login_url, password, password_hint, factors, callbacks=frozenset(), token="", sends=False):
         self.path = os.path.join(home, "oauth.json")
         self.resource = resource
         self.login_url = login_url
@@ -97,6 +94,8 @@ class Provider:
         self.callbacks = callbacks
         self.form_action = sorted({origin(u) for u in callbacks})
         self.token = token
+        self.sends = sends
+        self.factors = factors
         self.requests = {}
         self.codes = {}
         try:
@@ -157,7 +156,7 @@ class Provider:
 
     async def load_refresh_token(self, client, refresh_token):
         r = self.refresh.get(digest(refresh_token))
-        if not r or r["client_id"] != client.client_id or r["exp"] < time.time():
+        if not r or not r.get("mfa") or r["client_id"] != client.client_id or r["exp"] < time.time():
             return None
         return RefreshToken(token=refresh_token, client_id=r["client_id"], scopes=r["scopes"], expires_at=r["exp"],
                             resource=self.resource)
@@ -170,7 +169,7 @@ class Provider:
         if self.token and hmac.compare_digest(token.encode(), self.token.encode()):
             return AccessToken(token=token, client_id="static-token", scopes=[SCOPE], resource=self.resource)
         a = self.access.get(digest(token))
-        if not a or a["exp"] < time.time():
+        if not a or not a.get("mfa") or a["exp"] < time.time():
             return None
         return AccessToken(token=token, client_id=a["client_id"], scopes=a["scopes"], expires_at=a["exp"],
                            resource=self.resource)
@@ -184,8 +183,8 @@ class Provider:
     def issue(self, client_id, scopes):
         access, refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         now = int(time.time())
-        self.access[digest(access)] = {"client_id": client_id, "scopes": scopes, "exp": now + ACCESS_TTL}
-        self.refresh[digest(refresh)] = {"client_id": client_id, "scopes": scopes, "exp": now + REFRESH_TTL}
+        self.access[digest(access)] = {"client_id": client_id, "scopes": scopes, "exp": now + ACCESS_TTL, "mfa": True}
+        self.refresh[digest(refresh)] = {"client_id": client_id, "scopes": scopes, "exp": now + REFRESH_TTL, "mfa": True}
         self.save()
         return OAuthToken(access_token=access, token_type="Bearer", expires_in=ACCESS_TTL, refresh_token=refresh,
                           scope=" ".join(scopes))
@@ -198,6 +197,10 @@ class Provider:
         return page(
             LOGIN, status=400 if error else 200, form_action=self.form_action, request=html.escape(key, quote=True),
             requester=requester(req["params"].redirect_uri), pass_hint=self.password_hint,
+            options=html.escape(self.factors.login_options(req), quote=True),
+            title="Allow Claude to read and send on your WhatsApp" if self.sends else "Allow Claude to read your WhatsApp",
+            send_line=f'<li class="yes">{CHECK_ICON}Send text messages to your contacts</li>\n' if self.sends else "",
+            cannot="Send to groups, delete or change anything" if self.sends else "Send, delete or change anything",
             invalid=' aria-invalid="true" aria-describedby="err"' if error else "",
             error=f'<p class="e" id="err" role="alert">{ERROR_ICON}<span>{html.escape(error)}</span></p>' if error else "")
 
@@ -206,23 +209,28 @@ class Provider:
                     message="Go back to Claude and connect the WhatsApp connector again.")
 
     async def login(self, request: Request):
+        if not self.factors.ready():
+            return page(MESSAGE, status=503, title="Sign-in isn't set up yet",
+                        message="On the Mac running the server, run whatsapp-mac-mcp setup and open the link it prints.")
         if request.method == "GET":
             key = request.query_params.get("request", "")
             req = self.pending(key)
             return self.login_page(key, req) if req else self.expired()
         form = await request.form()
         key, given = str(form.get("request", "")), str(form.get("password", ""))
+        code, credential = str(form.get("code", "")), str(form.get("passkey", ""))
         req = self.pending(key)
         if not req:
             return self.expired()
-        if not hmac.compare_digest(given.encode(), self.password.encode()):
+        password_ok = hmac.compare_digest(given.encode(), self.password.encode())
+        if not (password_ok and self.factors.verify_login(req, code, credential)):
             await asyncio.sleep(FAIL_DELAY)
             req["tries"] += 1
             if req["tries"] >= MAX_TRIES:
                 self.requests.pop(key, None)
-                return page(MESSAGE, status=400, title="Too many wrong passwords",
+                return page(MESSAGE, status=400, title="Too many failed tries",
                             message="Go back to Claude and connect again to get a new sign-in link.")
-            return self.login_page(key, req, "That password isn't right. Check it and try again.")
+            return self.login_page(key, req, "The password, the code or the passkey isn't right. Check them and try again.")
         self.requests.pop(key, None)
         params = req["params"]
         code = secrets.token_urlsafe(32)
@@ -233,3 +241,25 @@ class Provider:
             redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly, resource=self.resource)
         return RedirectResponse(construct_redirect_uri(str(params.redirect_uri), code=code, state=params.state),
                                 status_code=302)
+
+
+async def setup(factors, request: Request):
+    token = request.query_params.get("token", "")
+    s, st = factors.setup_state(token)
+    if not st:
+        return page(MESSAGE, status=400, title="This setup link expired",
+                    message="On the Mac running the server, run whatsapp-mac-mcp setup again.")
+    error = ""
+    if request.method == "POST":
+        form = await request.form()
+        error = factors.finish_setup(s, st, str(form.get("code", "")), str(form.get("passkey", "")))
+        if not error:
+            return page(MESSAGE, title="Sign-in is set up",
+                        message="Next time Claude connects, sign in with the password, the authenticator code and this passkey.")
+        s, st = factors.setup_state(token)
+        if not st:
+            return page(MESSAGE, status=400, title="This setup link expired",
+                        message="On the Mac running the server, run whatsapp-mac-mcp setup again.")
+    return page(SETUP, status=400 if error else 200, qr=factors.setup_qr(st),
+                options=html.escape(factors.registration_options(s, st), quote=True),
+                error=f'<p class="e" id="err" role="alert">{ERROR_ICON}<span>{html.escape(error)}</span></p>' if error else "")
