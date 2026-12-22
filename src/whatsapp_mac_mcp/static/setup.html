@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Set up sign-in · WhatsApp MCP</title>
+<link rel="icon" href="/static/favicon.png">
+<link rel="stylesheet" href="/static/login.css"></head><body><main>
+<img class="icon" src="/static/icon.png" alt="">
+<h1>Set up sign-in</h1>
+<p class="who">Signing in will ask for the password, a code from your authenticator app and a passkey.</p>
+<ol class="steps">
+<li>Scan this code with Google Authenticator or another authenticator app.<div class="qr">$qr</div></li>
+<li>Type the 6 digits it shows, then create the passkey.</li>
+</ol>
+<form method="post" id="f" data-options="$options"><input type="hidden" name="passkey" id="pk">
+<label for="code">Code from your authenticator app</label>
+<input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" spellcheck="false" required>
+$error
+<button type="submit" class="go" id="go">Create passkey</button></form>
+</main>
+<script nonce="$nonce">
+const f=document.getElementById("f"),pk=document.getElementById("pk"),go=document.getElementById("go");
+f.onsubmit=async e=>{if(pk.value)return;e.preventDefault();go.setAttribute("aria-busy","true");go.textContent="Waiting for passkey…";
+try{const c=await navigator.credentials.create({publicKey:PublicKeyCredential.parseCreationOptionsFromJSON(JSON.parse(f.dataset.options))});
+pk.value=JSON.stringify(c.toJSON());go.textContent="Saving…";f.submit()}
+catch(err){go.removeAttribute("aria-busy");go.textContent="Create passkey"}};
+</script></body></html>

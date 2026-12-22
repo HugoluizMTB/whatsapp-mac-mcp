@@ -91,14 +91,21 @@ def label(jid):
     return "group" if (jid or "").endswith("@g.us") else "contact"
 
 
+# Pinned chats carry a far-future ZLASTMESSAGEDATE, so read the newest message instead.
+LAST_SESSION = ("coalesce((select max(m.ZMESSAGEDATE) from ZWAMESSAGE m where m.ZCHATSESSION = ZWACHATSESSION.Z_PK), "
+        "ZLASTMESSAGEDATE)")
+
+
 def chats(c, term):
+    if term.startswith("#") and term[1:].isdigit():
+        term = term[1:]
     if term.isdigit() and len(term) < 7:
-        return c.execute("select Z_PK, ZPARTNERNAME, ZCONTACTJID, ZLASTMESSAGEDATE from ZWACHATSESSION where Z_PK=?",
+        return c.execute("select Z_PK, ZPARTNERNAME, ZCONTACTJID, " + LAST_SESSION + " from ZWACHATSESSION where Z_PK=?",
                          (int(term),)).fetchall()
     d, f = digits(term), fold(term)
-    rows = c.execute("select Z_PK, ZPARTNERNAME, ZCONTACTJID, ZLASTMESSAGEDATE from ZWACHATSESSION "
+    rows = c.execute("select Z_PK, ZPARTNERNAME, ZCONTACTJID, " + LAST_SESSION + " from ZWACHATSESSION "
                      "where ZCONTACTJID not like '%status%' "
-                     "order by ZLASTMESSAGEDATE desc").fetchall()
+                     "order by 4 desc").fetchall()
     if not d:
         return [r for r in rows if f in fold(r[1])]
     if len(d) < 8:

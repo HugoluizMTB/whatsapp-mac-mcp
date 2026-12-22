@@ -3,25 +3,31 @@
 <link rel="icon" href="/static/favicon.png">
 <link rel="stylesheet" href="/static/login.css"></head><body><main>
 <img class="icon" src="/static/icon.png" alt="">
-<h1>Allow Claude to read your WhatsApp</h1>
+<h1>$title</h1>
 <p class="who">Requested by <b>$requester</b></p>
 <ul>
 <li class="yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Search and read your chats and groups</li>
 <li class="yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Open photos, voice messages and documents sent in them</li>
 <li class="yes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>See your call history, group members and read receipts</li>
-<li class="no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>Send, delete or change anything</li>
+$send_line<li class="no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>$cannot</li>
 </ul>
-<form method="post" action="/login" id="f"><input type="hidden" name="request" value="$request">
+<form method="post" action="/login" id="f" data-options="$options"><input type="hidden" name="request" value="$request"><input type="hidden" name="passkey" id="pk">
 <label for="pw">Password for this Mac's server</label>
 <div class="pw"><input id="pw" name="password" type="password" autocomplete="current-password" spellcheck="false" autocapitalize="off" required$invalid>
 <button type="button" class="toggle" id="t" aria-controls="pw" aria-pressed="false">Show</button></div>
+<label for="code" class="next">Code from your authenticator app</label>
+<input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" spellcheck="false" required$invalid>
 $error
-<button type="submit" class="go" id="go">Allow access</button></form>
+<button type="submit" class="go" id="go">Continue with passkey</button></form>
 <p class="hint">$pass_hint</p>
 </main>
 <script nonce="$nonce">
 const pw=document.getElementById("pw"),t=document.getElementById("t"),go=document.getElementById("go");
 t.onclick=()=>{const s=pw.type==="password";pw.type=s?"text":"password";t.textContent=s?"Hide":"Show";t.setAttribute("aria-pressed",s);pw.focus()};
-document.getElementById("f").onsubmit=()=>{go.setAttribute("aria-busy","true");go.textContent="Allowing…"};
+const f=document.getElementById("f"),pk=document.getElementById("pk");
+f.onsubmit=async e=>{if(pk.value)return;e.preventDefault();go.setAttribute("aria-busy","true");go.textContent="Waiting for passkey…";
+try{const c=await navigator.credentials.get({publicKey:PublicKeyCredential.parseRequestOptionsFromJSON(JSON.parse(f.dataset.options))});
+pk.value=JSON.stringify(c.toJSON());go.textContent="Allowing…";f.submit()}
+catch(err){go.removeAttribute("aria-busy");go.textContent="Continue with passkey"}};
 if(matchMedia("(pointer:fine)").matches)pw.focus();
 </script></body></html>

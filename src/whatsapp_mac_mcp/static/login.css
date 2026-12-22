@@ -34,6 +34,10 @@ color:var(--bad);font-size:13.5px}
 font:600 15px/1 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;cursor:pointer;transition:background .15s}
 .go:hover{background:var(--acc-hover)}.go:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .go[aria-busy=true]{opacity:.75;cursor:progress}
+.next{margin-top:14px}
+#code{padding:0 12px;letter-spacing:.2em;font-variant-numeric:tabular-nums}
+.steps{margin:20px 0 20px;padding:16px 0 0 18px;border-top:1px solid var(--line);font-size:14px;color:var(--ink-2);display:grid;gap:10px}
+.qr{margin:10px 0 2px;line-height:0}.qr svg{width:180px;height:180px;border-radius:8px}
 .hint{margin:20px 0 0;font-size:12.5px;line-height:1.55;color:var(--mute)}
 .hint code{display:block;margin-top:6px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code);
 padding:6px 8px;border-radius:7px;color:var(--ink-2);overflow-wrap:anywhere;user-select:all}

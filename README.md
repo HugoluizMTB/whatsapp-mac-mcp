@@ -197,6 +197,7 @@ Your password, sign-in state and favorites stay where they are, so Claude stays 
 | `WA_MCP_HOME` | `~/.config/whatsapp-mac-mcp` | Where the password, sign-in state and favorites are kept |
 | `WA_MCP_NAME` | `whatsapp` | Server name shown to Claude |
 | `WA_MCP_ME` | `Me` | Label for your own messages |
+| `WA_MCP_SEND` | off | `1` adds `send_message` to this server, so anyone who signs in can send from your account |
 
 ## Troubleshooting
 
@@ -227,7 +228,7 @@ Your password, sign-in state and favorites stay where they are, so Claude stays 
 
 ## Limits
 
-- Read-only on purpose: no sending, reacting or marking as read.
+- Read-only by default. With `WA_MCP_SEND=1` it can send text to one contact at a time (no groups, at most 20 per hour); it never reacts or marks as read.
 - Videos can't be watched: you get the preview frame. Voice messages need a transcriber on the Mac. Spreadsheets, slides and archives aren't read.
 - Media expires on WhatsApp's servers. Files you never opened and that are a few weeks old can't be fetched; for photos, the small preview is what is left.
 - WhatsApp's database is plain SQLite, but its tables are internal to the app (Core Data), not a public format. An update can rename them. If a tool breaks after an update, open an issue.
